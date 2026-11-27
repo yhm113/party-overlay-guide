@@ -20,7 +20,7 @@
   html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
     font-family:var(--body);user-select:none;touch-action:none}
   #wrap{position:fixed;inset:0;display:flex;flex-direction:column}
-  canvas{display:block;flex:1;width:100%}
+  #cv{position:absolute;inset:0;width:100%;height:100%;display:block}
   /* HUD */
   #hud{position:absolute;top:0;left:0;right:0;display:flex;gap:6px;justify-content:center;
     flex-wrap:wrap;padding:10px 12px;pointer-events:none}
@@ -376,6 +376,8 @@
     ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
 
   function draw(now){
+    var r0=cv.getBoundingClientRect();
+    if(Math.round(r0.width*view.dpr)!==cv.width || Math.round(r0.height*view.dpr)!==cv.height) resize();
     // 클리어
     ctx.setTransform(1,0,0,1,0,0);
     ctx.fillStyle=P.surface; ctx.fillRect(0,0,cv.width,cv.height);
@@ -470,9 +472,8 @@
     requestAnimationFrame(draw);
   }
 
-  resize(); setHud();
-  for(var m0=0;m0<MARK_N;m0++) spawnMark();
-  requestAnimationFrame(draw);
+  function boot(){ resize(); setHud(); for(var m0=0;m0<MARK_N;m0++) spawnMark(); requestAnimationFrame(draw); }
+  requestAnimationFrame(boot);
 })();
 </script>
 </body>
