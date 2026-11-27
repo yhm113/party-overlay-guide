@@ -109,6 +109,8 @@
       <div class="coins">🪙 <b id="coinTxt">0</b></div>
     </div>
 
+    <button id="enterMap" style="width:100%;font-family:var(--disp);font-size:16px;border:none;border-radius:14px;padding:13px;margin-bottom:12px;cursor:pointer;color:#06263a;background:linear-gradient(180deg,#7dd6ff,var(--accent));box-shadow:0 4px 14px rgba(31,127,176,.4)">🗺️ 낚시터(맵) 입장 — 걸어다니며 낚시</button>
+
     <div class="gear">
       <div class="row"><span>🎣 낚싯대</span><b id="gRod">-</b></div>
       <div class="row"><span>🧵 낚싯줄</span><b id="gLine">-</b></div>
@@ -168,7 +170,10 @@
   var pass = null, gateMode = null;
   if (!token){ fail("잘못된 접속이에요.\n카톡에서 /낚시 방 으로 다시 열어주세요."); return; }
 
-  function openRoom(){ hide("loading"); hide("gate"); show("main"); buildTabs(); render(); maybeTitlePopup(); }
+  function openRoom(){ hide("loading"); hide("gate"); show("main"); buildTabs(); render(); maybeTitlePopup();
+    var em=document.getElementById("enterMap");
+    if(em) em.onclick=function(){ location.href="fishmap.html?t="+encodeURIComponent(token); };
+  }
 
   function maybeTitlePopup(){
     var nt = (st && st.newTitles) || [];

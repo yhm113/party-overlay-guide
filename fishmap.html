@@ -73,6 +73,7 @@
 <div id="wrap">
   <canvas id="cv"></canvas>
   <div id="hud">
+    <span class="chip tap" id="backBtn" style="display:none">🎒 낚시방</span>
     <span class="chip">🪙 <b id="coin">20,000</b></span>
     <span class="chip tap" id="dexBtn">📖 <b id="dexn">0</b></span>
     <span class="chip">⭐ Lv.<b id="lv">1</b></span>
@@ -90,6 +91,11 @@
   "use strict";
   var WORLD_W=800, WORLD_H=500;
   var cv=document.getElementById("cv"), ctx=cv.getContext("2d");
+  // 낚시방에서 ?t=토큰 받고 들어온 경우 복귀 버튼 표시(토큰 공유)
+  var token=(location.search.match(/[?&]t=([^&]+)/)||[])[1]||"";
+  (function(){ var b=document.getElementById("backBtn");
+    if(token && b){ b.style.display=""; b.onclick=function(){ location.href="room.html?t="+token; }; }
+  })();
   var dark=window.matchMedia("(prefers-color-scheme: dark)");
   function pal(){ return dark.matches ? {
     water:"#1C4454",waterDeep:"#143642",sand:"#2A3A3F",wood:"#6E5637",rock:"#45524F",
