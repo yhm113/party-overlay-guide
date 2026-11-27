@@ -124,7 +124,7 @@
     {id:"cave", name:"비경", emoji:"🕳️", x:724,y:150, zone:"비경", hidden:true}
   ];
   // 의문점(랜덤 배치) → 확인 시 일정 확률로 진주 → 진주 10개면 비경 개방
-  var PEARL_NEED=10, PEARL_CHANCE=0.20, MARK_N=4;
+  var PEARL_NEED=10, PEARL_CHANCE=0.01, MARK_N=4;
   var MARKS=[];
   function farFromSpots(x,y){
     for(var i=0;i<SPOTS.length;i++){ if(Math.hypot(x-SPOTS[i].x,y-SPOTS[i].y)<80) return false; }
@@ -298,7 +298,7 @@
       actBtn.disabled=false; busy=false;
       var tier=pickTier(spot.zone);
       // 쓰레기 → 보물상자 변환(12%)
-      if(tier==="쓰레기" && Math.random()<0.12){ openTreasure(); return; }
+      if(tier==="쓰레기" && Math.random()<0.05){ openTreasure(); return; }
       var co=randInt(TIERS[tier].co[0],TIERS[tier].co[1]);
       var nm=NAMES[tier][randInt(0,NAMES[tier].length-1)];
       coins+=co;
