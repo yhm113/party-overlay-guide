@@ -425,17 +425,19 @@
       ctx.font="18px sans-serif"; ctx.textAlign="center"; ctx.fillText("✨",700,128);
       ctx.fillText("✨",748,134); ctx.restore();
     }
-    // 의문점(랜덤): 눈에 띄지만 정체 불명 — 다가가 "확인"
+    // 의문점: 가까이(≈100px) 가야 서서히 보임 (멀리선 숨음)
     ctx.textAlign="center"; ctx.textBaseline="middle";
     for(var mi=0;mi<MARKS.length;mi++){ var mk=MARKS[mi];
+      var md0=Math.hypot(player.x-mk.x,player.y-mk.y);
+      if(md0>100) continue;
       var tw=(Math.sin(now/260+mk.ph)+1)/2;
-      ctx.globalAlpha=.42+tw*.5;
+      ctx.globalAlpha=(1-md0/100)*(.55+tw*.45);
       ctx.font=(15+tw*5).toFixed(0)+"px sans-serif";
       ctx.fillText(mk.y<300?"💧":"✨", mk.x, mk.y);
     }
     ctx.globalAlpha=1;
     // 스팟 ★ + 라벨
-    for(i=0;i<SPOTS.length;i++){ var sp=SPOTS[i];
+    for(var i=0;i<SPOTS.length;i++){ var sp=SPOTS[i];
       if(sp.hidden && pearls<PEARL_NEED) continue;
       ctx.fillStyle=P.gold; ctx.font="22px sans-serif";
       ctx.fillText("★",sp.x,sp.y-2);
