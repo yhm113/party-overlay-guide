@@ -223,7 +223,7 @@
   function nearestMark(){
     var best=null,bd=1e9;
     for(var i=0;i<MARKS.length;i++){ var d=Math.hypot(player.x-MARKS[i].x,player.y-MARKS[i].y);
-      if(d<52 && d<bd){bd=d;best=MARKS[i];} }
+      if(d<48 && d<bd){bd=d;best=MARKS[i];} }
     return best;
   }
   function nearestSpot(){
@@ -425,13 +425,13 @@
       ctx.font="18px sans-serif"; ctx.textAlign="center"; ctx.fillText("✨",700,128);
       ctx.fillText("✨",748,134); ctx.restore();
     }
-    // 의문점: 가까이(≈100px) 가야 서서히 보임 (멀리선 숨음)
+    // 의문점: 아주 가까이(≈50px) 가야 서서히 보임 (멀리선 숨음)
     ctx.textAlign="center"; ctx.textBaseline="middle";
     for(var mi=0;mi<MARKS.length;mi++){ var mk=MARKS[mi];
       var md0=Math.hypot(player.x-mk.x,player.y-mk.y);
-      if(md0>100) continue;
+      if(md0>50) continue;
       var tw=(Math.sin(now/260+mk.ph)+1)/2;
-      ctx.globalAlpha=(1-md0/100)*(.55+tw*.45);
+      ctx.globalAlpha=(1-md0/50)*(.6+tw*.4);
       ctx.font=(15+tw*5).toFixed(0)+"px sans-serif";
       ctx.fillText(mk.y<300?"💧":"✨", mk.x, mk.y);
     }
