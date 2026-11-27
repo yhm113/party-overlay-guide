@@ -164,7 +164,8 @@
     {id:"bait",  name:"🪱 미끼",   lock:false},
     {id:"enh",   name:"⚒ 강화",   lock:false},
     {id:"reset", name:"⏱ 즉시권",  lock:false},
-    {id:"gacha", name:"🎰 가챠",   lock:false}
+    {id:"gacha", name:"🎰 가챠",   lock:false},
+    {id:"gift",  name:"🎁 선물",   lock:false}
   ];
 
   var pass = null, gateMode = null;
@@ -172,7 +173,7 @@
 
   function openRoom(){ hide("loading"); hide("gate"); show("main"); buildTabs(); render(); maybeTitlePopup();
     var em=document.getElementById("enterMap");
-    if(em) em.onclick=function(){ location.href="fishmap.html?t="+encodeURIComponent(token); };
+    if(em) em.onclick=function(){ location.href="fishmap.html?t="+encodeURIComponent(token)+(pass?("&p="+encodeURIComponent(pass)):""); };
   }
 
   function maybeTitlePopup(){
@@ -280,6 +281,51 @@
     if (tab==="enh")   return renderEnhance(p);
     if (tab==="reset") return renderReset(p);
     if (tab==="gacha") return renderGacha(p);
+    if (tab==="gift")  return renderGift(p);
+  }
+
+  var giftRoster=null, giftTo="";
+  function loadGiftRoster(cb){
+    if(giftRoster){ cb&&cb(); return; }
+    fetch(FN+"/fishRoomRoster?t="+encodeURIComponent(token)+(pass?("&pass="+encodeURIComponent(pass)):""))
+      .then(function(r){return r.json();}).then(function(d){ giftRoster=(d&&d.ok&&d.players)?d.players:[]; cb&&cb(); })
+      .catch(function(){ giftRoster=[]; cb&&cb(); });
+  }
+  function renderGift(p){
+    var h = '<div class="soon" style="padding:6px 10px 12px;font-size:12px;line-height:1.7">🎁 길드원에게 코인을 선물해요.<br><b style="color:var(--txt)">수수료 10%</b>는 소각(받는 사람은 전액 수령).<br>1회 1,000~300,000 · 하루 보낸 30만/받은 60만.</div>';
+    h += '<div class="gear">'+
+         '<div class="row"><span>받는 사람</span></div>'+
+         '<select id="giftTo" class="gin" style="margin-top:6px;padding:11px 12px"><option value="">불러오는 중…</option></select>'+
+         '<div class="row" style="margin-top:12px"><span>보낼 코인</span></div>'+
+         '<input id="giftAmt" class="gin" type="number" inputmode="numeric" placeholder="예: 10000" style="margin-top:6px;padding:11px 12px">'+
+         '<div id="giftPreview" style="font-size:12px;color:var(--sub);margin-top:8px;text-align:center;min-height:16px"></div>'+
+         '<button class="buy" id="giftSend" style="width:100%;margin-top:10px;padding:12px">🎁 선물 보내기</button>'+
+         '</div>';
+    p.innerHTML=h;
+    var sel=$("giftTo"), amt=$("giftAmt"), prev=$("giftPreview"), send=$("giftSend");
+    function fill(){
+      if(!giftRoster || !giftRoster.length){ sel.innerHTML='<option value="">(받을 사람이 없어요)</option>'; return; }
+      sel.innerHTML='<option value="">— 받는 사람 선택 —</option>';
+      giftRoster.forEach(function(pl){ var o=document.createElement("option"); o.value=pl.key; o.textContent=pl.nick; sel.appendChild(o); });
+      if(giftTo) sel.value=giftTo;
+    }
+    if(giftRoster) fill(); else loadGiftRoster(fill);
+    function upd(){ giftTo=sel.value; var a=Math.floor(+amt.value||0);
+      if(a>0){ var fee=Math.round(a*0.10); prev.textContent="차감 "+won(a+fee)+"  (선물 "+won(a)+" + 수수료 "+won(fee)+")"; }
+      else prev.textContent=""; }
+    sel.onchange=upd; amt.oninput=upd;
+    send.onclick=function(){
+      var to=sel.value, a=Math.floor(+amt.value||0);
+      if(!to){ toast("받는 사람을 선택하세요"); return; }
+      if(a<1000){ toast("최소 1,000코인부터 가능해요"); return; }
+      if(busy) return; busy=true; send.disabled=true; send.innerHTML="보내는 중…";
+      fetch(FN+"/fishRoomGift",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({token:token,toKey:to,amount:a,pass:pass})})
+        .then(function(r){return r.json();}).then(function(d){ busy=false;
+          if(d&&d.ok){ st=d.state; giftTo=""; toast(d.msg||"🎁 완료"); render(); }
+          else { toast("⚠️ "+((d&&d.error)||"실패")); render(); } })
+        .catch(function(){ busy=false; toast("⚠️ 네트워크 오류"); render(); });
+    };
   }
 
   function renderOdds(p){

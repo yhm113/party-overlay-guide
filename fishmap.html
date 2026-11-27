@@ -6,6 +6,8 @@
 <title>낚시터 프로토타입</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <style>
   :root{
     --bg:#F5F1E8; --surface:#FFFFFF; --txt:#1E2A33; --sub:#5C6B74; --line:#E4DECF;
@@ -35,6 +37,14 @@
     opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;white-space:nowrap}
   #act.on{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
   #act:disabled{filter:saturate(.4) brightness(.9)}
+  #upg{position:absolute;left:50%;bottom:82px;transform:translateX(-50%);
+    background:var(--surface);color:var(--txt);border:1px solid var(--line);border-radius:14px;
+    font-family:var(--disp);font-size:14px;padding:9px 16px;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer;z-index:6}
+  #upg:disabled{opacity:.55}
+  #chatbar{position:absolute;left:8px;right:8px;bottom:8px;display:none;gap:6px;z-index:16}
+  #chatbar.on{display:flex}
+  #chatbar input{flex:1;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px 12px;color:var(--txt);font-size:15px;font-family:var(--body)}
+  #chatbar button{background:var(--accent);color:#fff;border:none;border-radius:12px;padding:0 16px;font-family:var(--disp);font-size:14px}
   #hint{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);
     background:rgba(0,0,0,.5);color:#fff;font-size:12.5px;padding:6px 14px;border-radius:999px;
     white-space:nowrap;transition:opacity .4s}
@@ -74,6 +84,7 @@
   <canvas id="cv"></canvas>
   <div id="hud">
     <span class="chip tap" id="backBtn" style="display:none">🎒 낚시방</span>
+    <span class="chip tap" id="chatBtn" style="display:none">💬</span>
     <span class="chip">🪙 <b id="coin">20,000</b></span>
     <span class="chip tap" id="dexBtn">📖 <b id="dexn">0</b></span>
     <span class="chip">⭐ Lv.<b id="lv">1</b></span>
@@ -81,6 +92,8 @@
   </div>
   <div id="hint">탭/클릭해서 이동 · PC는 방향키·WASD, 스페이스로 낚시</div>
   <button id="act"></button>
+  <button id="upg" style="display:none"></button>
+  <div id="chatbar"><input id="chatin" maxlength="120" placeholder="메시지 입력…" autocomplete="off"><button id="chatsend">전송</button></div>
 </div>
 
 <div id="card"><div class="cin" id="cardIn"></div></div>
@@ -91,11 +104,76 @@
   "use strict";
   var WORLD_W=800, WORLD_H=500;
   var cv=document.getElementById("cv"), ctx=cv.getContext("2d");
-  // 낚시방에서 ?t=토큰 받고 들어온 경우 복귀 버튼 표시(토큰 공유)
+  // 낚시방에서 ?t=토큰&p=비번 받고 들어온 경우 = 실서버 모드
+  var FN="https://asia-northeast3-partyoverlay-786d6.cloudfunctions.net";
   var token=(location.search.match(/[?&]t=([^&]+)/)||[])[1]||"";
+  var pass=(location.search.match(/[?&]p=([^&]+)/)||[])[1]||"";
+  var online=!!token, cdUntil=0, mapInfo=null;
   (function(){ var b=document.getElementById("backBtn");
-    if(token && b){ b.style.display=""; b.onclick=function(){ location.href="room.html?t="+token; }; }
+    if(token && b){ b.style.display=""; b.onclick=function(){ location.href="room.html?t="+token+(pass?("&pass="+pass):""); }; }
   })();
+  function sPost(path, body, cb){
+    body=body||{}; body.token=token; body.pass=pass?decodeURIComponent(pass):"";
+    fetch(FN+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+      .then(function(r){return r.json();}).then(cb).catch(function(){ cb({ok:false,error:"네트워크 오류"}); });
+  }
+  function applyState(st){
+    if(!st) return;
+    coins=Number(st.coins)||0;
+    if(st.nick){ myNick=st.nick; if(realtimeOn) player.color=nickColor(myNick); }
+    if(st.dex){ var tt=0; for(var i=0;i<st.dex.length;i++) tt+=st.dex[i]; dexCount=tt; }
+    if(st.map){ mapInfo=st.map; pearls=Number(st.map.pearls)||0; if(pearls>=PEARL_NEED && !caveReveal) caveReveal=performance.now(); }
+    if(st.map && st.map.castRemainMs!=null){ var rm=Number(st.map.castRemainMs)||0; cdUntil= rm>0 ? (performance.now()+rm) : 0; }
+    var pc=document.getElementById("pearlChip"); if(pc) pc.style.display = pearls>0 ? "" : "none";
+    setHud();
+  }
+  function fmtMMSS(ms){ var s=Math.ceil(ms/1000),mm=Math.floor(s/60),ss=s%60; return mm+":"+(ss<10?"0":"")+ss; }
+  var RTIER={"쓰레기":"🗑️","일반":"🐠","고급":"🐡","희귀":"🎣","영웅":"🐉","전설":"🦑","신화":"✨","고대":"🦈"};
+
+  // ── 실시간(RTDB): 남 아바타·채팅·월척 토스트 ──
+  var FB_CFG={apiKey:"AIzaSyDLUh8gvN0S_L57dkKsYTbdfwFFWGQ-LIA",authDomain:"partyoverlay-786d6.firebaseapp.com",
+    databaseURL:"https://partyoverlay-786d6-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId:"partyoverlay-786d6",messagingSenderId:"170668625449",appId:"1:170668625449:web:ec95f9d558232ac3f71638"};
+  var rtdb=null, myUid=null, myNick="낚시꾼", realtimeOn=false, others={}, meRef=null;
+  var lastSent=0, lastPX=-1, lastPY=-1, lastBeat=0, myBubble="", myBexp=0;
+  function nickColor(s){ var h=0; s=s||""; for(var i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))%360; return "hsl("+h+" 68% 55%)"; }
+  function initRealtime(){
+    if(!online || realtimeOn || typeof firebase==="undefined") return;
+    try{
+      firebase.initializeApp(FB_CFG); rtdb=firebase.database();
+      myUid="u"+Math.random().toString(36).slice(2,10);
+      player.color=nickColor(myNick);
+      meRef=rtdb.ref("fishmap/players/"+myUid); meRef.onDisconnect().remove();
+      rtdb.ref("fishmap/players").on("value",function(snap){
+        var v=snap.val()||{}, nx={};
+        for(var k in v){ if(k===myUid||!v[k]) continue; var o=v[k], ex=others[k];
+          if(Date.now()-(+o.ts||0)>60000) continue; // 1분 넘은 유령 제외
+          nx[k]={nick:o.nick||"?",color:o.color||"#888",tx:+o.x||0,ty:+o.y||0,
+            x:ex?ex.x:(+o.x||0),y:ex?ex.y:(+o.y||0),bubble:ex?ex.bubble:"",bexp:ex?ex.bexp:0}; }
+        others=nx;
+      });
+      rtdb.ref("fishmap/chat").limitToLast(8).on("child_added",function(snap){ var c=snap.val()||{};
+        if(!c.text||Date.now()-(+c.ts||0)>60000) return; bubbleFor(c.uid,c.nick,c.text); });
+      rtdb.ref("fishmap/events").limitToLast(1).on("child_added",function(snap){ var e=snap.val()||{};
+        if(e.text&&Date.now()-(+e.ts||0)<12000) showToast("📣 "+e.text); });
+      realtimeOn=true;
+      var cb=document.getElementById("chatBtn"); if(cb) cb.style.display="";
+    }catch(e){}
+  }
+  function pushPresence(){ if(realtimeOn&&meRef) meRef.set({nick:myNick,color:player.color,x:Math.round(player.x),y:Math.round(player.y),ts:Date.now()}); }
+  function pushEvent(t){ if(realtimeOn&&rtdb) rtdb.ref("fishmap/events").push({text:t,ts:Date.now()}); }
+  function sendChat(t){ t=(t||"").trim().slice(0,120); if(t&&realtimeOn&&rtdb) rtdb.ref("fishmap/chat").push({uid:myUid,nick:myNick,text:t,ts:Date.now()}); }
+  function bubbleFor(uid,nick,text){
+    if(uid===myUid){ myBubble=text; myBexp=performance.now()+4500; }
+    else if(uid && others[uid]){ others[uid].bubble=text; others[uid].bexp=performance.now()+4500; }
+    else showToast("💬 "+(nick||"?")+": "+text);
+  }
+  function drawBubble(x,y,text){
+    text=String(text).slice(0,26); ctx.font="11px 'Gowun Dodum',sans-serif"; ctx.textAlign="center"; ctx.textBaseline="middle";
+    var w=ctx.measureText(text).width+16;
+    ctx.fillStyle=P.surface; ctx.globalAlpha=.96; rr(x-w/2,y-11,w,22,8); ctx.fill(); ctx.globalAlpha=1;
+    ctx.strokeStyle=P.line; ctx.lineWidth=1; ctx.stroke(); ctx.fillStyle=P.txt; ctx.fillText(text,x,y);
+  }
   var dark=window.matchMedia("(prefers-color-scheme: dark)");
   function pal(){ return dark.matches ? {
     water:"#1C4454",waterDeep:"#143642",sand:"#2A3A3F",wood:"#6E5637",rock:"#45524F",
@@ -127,6 +205,7 @@
     {id:"rock", name:"갯바위", emoji:"🪨", x:648,y:300, zone:"갯바위"},
     {id:"deep", name:"심해 보트", emoji:"⛵", x:150,y:112, zone:"심해", fee:3000, reqLv:15},
     {id:"beach",name:"백사장", emoji:"🏖️", x:470,y:420, zone:"백사장"},
+    {id:"myspot",name:"내 낚시터", emoji:"🏠", x:235,y:335, zone:"myspot"},
     {id:"cave", name:"비경", emoji:"🕳️", x:724,y:150, zone:"비경", hidden:true}
   ];
   // 의문점(랜덤 배치) → 확인 시 일정 확률로 진주 → 진주 10개면 비경 개방
@@ -171,12 +250,13 @@
     "갯바위":{"쓰레기":16,"잡어":20,"일반":28,"고급":25,"월척":11},
     "심해":{"고급":20,"월척":35,"전설":28,"신화":12,"고대":5},
     "백사장":{"쓰레기":22,"잡어":58,"일반":20},
+    "myspot":{"쓰레기":10,"잡어":25,"일반":30,"고급":25,"월척":10},
     "비경":{"월척":18,"전설":30,"비경":37,"고대":15}
   };
 
   function randInt(a,b){return Math.floor(a+Math.random()*(b-a+1));}
   function pickTier(zone){
-    var w=WEIGHTS[zone], keys=Object.keys(w), tot=0,i;
+    var w=WEIGHTS[zone]||WEIGHTS["선착장"], keys=Object.keys(w), tot=0,i;
     for(i=0;i<keys.length;i++) tot+=w[keys[i]];
     var r=Math.random()*tot;
     for(i=0;i<keys.length;i++){ r-=w[keys[i]]; if(r<=0) return keys[i]; }
@@ -241,18 +321,40 @@
     }
     return best;
   }
+  var upgBtn=document.getElementById("upg");
+  function hideUpg(){ if(upgBtn) upgBtn.style.display="none"; }
+  function showUpg(){
+    if(!online||!mapInfo||!upgBtn){ hideUpg(); return; }
+    if((mapInfo.spotLv||0)>=(mapInfo.spotMax||5)){ upgBtn.textContent="🏠 최대 Lv"; upgBtn.disabled=true; }
+    else { upgBtn.textContent="⚒ 강화 ("+money(mapInfo.spotUpCost||0)+")"; upgBtn.disabled=false; }
+    upgBtn.style.display="";
+  }
+  if(upgBtn) upgBtn.onclick=function(){
+    if(busy||!online) return; busy=true; upgBtn.disabled=true;
+    sPost("/fishRoomSpotUpgrade",{},function(d){ busy=false;
+      if(d&&d.ok){ if(d.state) applyState(d.state); showToast(d.msg||"🏠 강화!"); }
+      else showToast("⚠️ "+((d&&d.error)||"실패")); updateAct(); });
+  };
   function updateAct(){
     if(busy){ return; }
     var s=nearestSpot(), m=nearestMark();
     var sd=s?Math.hypot(player.x-s.x,player.y-s.y):1e9;
     var md=m?Math.hypot(player.x-m.x,player.y-m.y):1e9;
-    curSpot=null; curMark=null;
+    curSpot=null; curMark=null; hideUpg();
     if(m && md<=sd){ curMark=m; curAction="inspect"; actBtn.textContent="🔍 확인"; actBtn.classList.add("on"); return; }
     curSpot=s;
     if(!s){ actBtn.classList.remove("on"); return; }
-    if(s.zone==="심해" && !boarded){
-      curAction="board";
-      actBtn.textContent="⛵ 승선 ("+money(s.fee)+")";
+    var cdLeft= online ? Math.max(0, cdUntil-performance.now()) : 0;
+    if(cdLeft>0){ curAction="cooldown"; actBtn.textContent="⏳ "+fmtMMSS(cdLeft); actBtn.classList.add("on"); return; }
+    if(s.zone==="myspot"){
+      curAction="cast";
+      var bl=(online&&mapInfo)?(mapInfo.spotBoostLeft||0):0, lv=(online&&mapInfo)?(mapInfo.spotLv||0):0;
+      actBtn.textContent="🎣 내 낚시터"+(lv>0?(" (부스트 "+bl+")"):"");
+      showUpg();
+    } else if(s.zone==="심해"){
+      if(online){ curAction="cast"; actBtn.textContent=(mapInfo&&mapInfo.deepPass)?"🎣 심해 낚시":("⛵ 심해 낚시 (승선료 "+money((mapInfo&&mapInfo.deepFee)||3000)+")"); }
+      else if(!boarded){ curAction="board"; actBtn.textContent="⛵ 승선 ("+money(s.fee)+")"; }
+      else { curAction="cast"; actBtn.textContent="🎣 심해 낚시"; }
     } else if(s.zone==="비경"){
       curAction="cast"; actBtn.textContent="🎣 비경 낚시";
     } else {
@@ -262,9 +364,10 @@
   }
   actBtn.addEventListener("click",function(){
     if(busy) return;
+    if(curAction==="cooldown"){ showToast("⏳ 아직 쿨타임이에요"); return; }
     if(curAction==="inspect"){ if(curMark) doInspect(curMark); return; }
     if(!curSpot) return;
-    if(curAction==="board"){
+    if(curAction==="board"){ // 모의 전용
       if(coins<curSpot.fee){ showToast("코인이 부족해요 (승선료 "+money(curSpot.fee)+")"); return; }
       coins-=curSpot.fee; boarded=true; setHud();
       showToast("⛵ 승선! 심해에서 낚시하세요"); updateAct(); return;
@@ -272,8 +375,30 @@
     doCast(curSpot);
   });
 
+  function pearlCard(){
+    var done=pearls>=PEARL_NEED; if(done) revealCave();
+    var c=document.getElementById("cardIn"); c.className="cin glow";
+    c.innerHTML='<div class="big">🫧</div><div class="ti">반짝이는 무언가…</div>'+
+      '<div class="nm">진주 획득!</div><div class="mt">'+pearls+' / '+PEARL_NEED+'</div>'+
+      (done?'<div class="co">🕳️ 비경의 봉인이 풀렸다!</div>':'')+
+      '<button id="cok">'+(done?"비경으로!":"계속")+'</button>';
+    document.getElementById("card").classList.add("on");
+    document.getElementById("cok").onclick=closeCard;
+  }
   function doInspect(mark){
     busy=true; actBtn.classList.add("on"); actBtn.textContent="🔍 …"; actBtn.disabled=true;
+    if(online){
+      sPost("/fishRoomInspect",{},function(d){
+        actBtn.disabled=false; busy=false;
+        var ix=MARKS.indexOf(mark); if(ix>=0) MARKS.splice(ix,1); spawnMark();
+        if(!d||!d.ok){ showToast("⚠️ "+((d&&d.error)||"실패")); updateAct(); return; }
+        if(d.state) applyState(d.state);
+        if(d.pearl){ document.getElementById("pearlChip").style.display=""; pearlCard(); }
+        else showToast(d.coin ? ("…무언가 떨어져 있다 (+"+money(d.coin)+")") : "…아무것도 없었다.");
+        updateAct();
+      });
+      return;
+    }
     setTimeout(function(){
       actBtn.disabled=false; busy=false;
       var idx=MARKS.indexOf(mark); if(idx>=0) MARKS.splice(idx,1); spawnMark();
@@ -297,9 +422,39 @@
     }, 560);
   }
 
+  function showTreasureCard(golden,co){
+    var c=document.getElementById("cardIn"); c.className="cin glow";
+    c.innerHTML='<div class="big">'+(golden?"🌟":"🎁")+'</div><div class="ti">쓰레기인 줄 알았는데…</div>'+
+      '<div class="nm">'+(golden?"황금 보물":"보물상자")+'</div><div class="mt">'+(golden?"대박! 황금을 건졌다":"상자를 열었다")+'</div>'+
+      '<div class="co">+ '+money(co)+' 코인</div><button id="cok">좋았어!</button>';
+    document.getElementById("card").classList.add("on"); document.getElementById("cok").onclick=closeCard;
+  }
+  function showCatchServer(d){
+    var tier=d.tier||"일반", nm=d.fishName||"물고기", co=Number(d.coins)||0, sz=d.sizeText||"";
+    var hi=(tier==="전설"||tier==="신화"||tier==="고대"||tier==="희귀"||tier==="영웅");
+    if(!hi && tier!=="고급"){ showToast((RTIER[tier]||"🐟")+" "+(tier==="쓰레기"?nm+" …":("["+tier+"] "+nm))+"  +"+money(co)); return; }
+    var c=document.getElementById("cardIn"); c.className="cin"+(hi?" glow":"");
+    c.innerHTML='<div class="big">'+(RTIER[tier]||"🐟")+'</div><div class="ti">'+(hi?"🎉 "+tier+" 포획!":tier+" 포획")+'</div>'+
+      '<div class="nm">'+nm+'</div><div class="mt">'+sz+'</div><div class="co">+ '+money(co)+' 코인</div>'+
+      '<button id="cok">확인</button>';
+    document.getElementById("card").classList.add("on"); document.getElementById("cok").onclick=closeCard;
+  }
   function doCast(spot){
     busy=true; actBtn.classList.remove("on");
     actBtn.classList.add("on"); actBtn.textContent="🎣 …"; actBtn.disabled=true;
+    if(online){
+      sPost("/fishRoomCast",{spot:spot.id},function(d){
+        actBtn.disabled=false; busy=false;
+        if(!d||!d.ok){ showToast("⚠️ "+((d&&d.error)||"실패")); updateAct(); return; }
+        if(d.cooldown){ cdUntil=performance.now()+(Number(d.remainMs)||0); coins=Number(d.coins)||coins; setHud(); showToast("⏳ 쿨타임 "+fmtMMSS(d.remainMs||0)); updateAct(); return; }
+        if(d.state) applyState(d.state);
+        if(d.treasure){ showTreasureCard(!!d.treasure.golden, Number(d.treasure.coins)||0); if(d.treasure.golden) pushEvent(myNick+"님이 🌟 황금 보물을 건졌다!"); }
+        else { showCatchServer(d); if(d.isJackpot) pushEvent(myNick+"님이 "+d.tier+" ["+d.fishName+"] "+(d.sizeText||"")+" 낚음!"); }
+        if(d.boost) showToast("🏠"+d.boost);
+        updateAct();
+      });
+      return;
+    }
     setTimeout(function(){
       actBtn.disabled=false; busy=false;
       var tier=pickTier(spot.zone);
@@ -364,6 +519,16 @@
     document.getElementById("dex").classList.add("on");
     document.getElementById("dxk").onclick=function(){document.getElementById("dex").classList.remove("on");};
   };
+
+  // 채팅 UI
+  (function(){
+    var cb=document.getElementById("chatBtn"), bar=document.getElementById("chatbar"),
+        inp=document.getElementById("chatin"), snd=document.getElementById("chatsend");
+    if(cb) cb.onclick=function(){ bar.classList.toggle("on"); if(bar.classList.contains("on")&&inp) inp.focus(); };
+    function go(){ var t=(inp.value||"").trim().slice(0,120); inp.value=""; if(t){ sendChat(t); bubbleFor(myUid,myNick,t); } }
+    if(snd) snd.onclick=go;
+    if(inp) inp.addEventListener("keydown",function(e){ if(e.key==="Enter"){ e.preventDefault(); go(); } });
+  })();
 
   // 토스트
   var toastT=null;
@@ -467,7 +632,22 @@
     // 아바타 이동(탭/클릭 목표)
     var dx=player.tx-player.x, dy=player.ty-player.y, dist=Math.hypot(dx,dy);
     if(dist>1.5){ var sp2=Math.min(dist,3.0); player.x+=dx/dist*sp2; player.y+=dy/dist*sp2; }
-    // 아바타
+    // 실시간: presence 전송(이동 시 ~5Hz, 정지 시 4초 하트비트)
+    if(realtimeOn && (now-lastSent>200) && (Math.abs(player.x-lastPX)>1||Math.abs(player.y-lastPY)>1||now-lastBeat>4000)){
+      lastSent=now; lastPX=player.x; lastPY=player.y; lastBeat=now; pushPresence();
+    }
+    // 남 아바타
+    ctx.textAlign="center"; ctx.textBaseline="middle";
+    for(var ok in others){ var o=others[ok];
+      o.x+=(o.tx-o.x)*0.2; o.y+=(o.ty-o.y)*0.2;
+      ctx.beginPath(); ctx.arc(o.x,o.y+13,9,0,7); ctx.fillStyle="rgba(0,0,0,.18)"; ctx.fill();
+      ctx.beginPath(); ctx.arc(o.x,o.y,13,0,7); ctx.fillStyle=o.color; ctx.fill();
+      ctx.lineWidth=2.5; ctx.strokeStyle=P.surface; ctx.stroke();
+      ctx.font="15px sans-serif"; ctx.fillStyle=P.txt; ctx.fillText("🧑",o.x,o.y+1);
+      ctx.font="11px 'Jua',sans-serif"; ctx.fillText(o.nick,o.x,o.y-20);
+      if(o.bubble && performance.now()<o.bexp) drawBubble(o.x,o.y-34,o.bubble);
+    }
+    // 아바타(나)
     ctx.beginPath(); ctx.arc(player.x,player.y+13,9,0,7);
     ctx.fillStyle="rgba(0,0,0,.18)"; ctx.fill();
     ctx.beginPath(); ctx.arc(player.x,player.y,13,0,7);
@@ -475,12 +655,20 @@
     ctx.lineWidth=2.5; ctx.strokeStyle=P.surface; ctx.stroke();
     ctx.font="15px sans-serif"; ctx.fillText("🧑",player.x,player.y+1);
     ctx.font="12px Jua, sans-serif"; ctx.fillStyle=P.txt; ctx.fillText("나",player.x,player.y-20);
+    if(myBubble && performance.now()<myBexp) drawBubble(player.x,player.y-34,myBubble);
 
     updateAct();
     requestAnimationFrame(draw);
   }
 
-  function boot(){ resize(); setHud(); for(var m0=0;m0<MARK_N;m0++) spawnMark(); requestAnimationFrame(draw); }
+  function boot(){ resize(); setHud(); for(var m0=0;m0<MARK_N;m0++) spawnMark();
+    if(online){
+      fetch(FN+"/fishRoomState?t="+encodeURIComponent(token)+(pass?("&pass="+pass):""))
+        .then(function(r){return r.json();}).then(function(d){ if(d&&d.ok&&d.state){ applyState(d.state); initRealtime(); if(d.state.nick) player.color=nickColor(myNick); } })
+        .catch(function(){});
+    }
+    requestAnimationFrame(draw);
+  }
   requestAnimationFrame(boot);
 })();
 </script>
